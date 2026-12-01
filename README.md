@@ -1,50 +1,90 @@
 # Parlay Builder
 
-![Parlay Builder](docs/screenshot.png)
+A side project for building and tracking NBA parlays on [Kalshi](https://kalshi.com), with live
+player stats on every leg.
 
-A lightweight web app that connects to your [Kalshi](https://kalshi.com) account to build and
-place NBA parlays, with live player stats on every leg.
+![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
+![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
+![iOS app](https://img.shields.io/badge/iOS-SwiftUI-F05138?logo=swift&logoColor=white)
+![Kalshi API](https://img.shields.io/badge/Kalshi-API-00D395)
 
-It has two tabs. **Build** lets you browse every game's lines, tap them into a slip, and place it
-at a live price, with team records, your hit rate on each line, and a Fraud Watch list of
-players and teams you don't trust. **My bets** lets you manage your open parlays: follow each
-leg live, swap or raise legs and rebuy, add more, or cash out.
+![Build](docs/screenshot.png)
 
-![My bets](docs/my-bets.png)
+<p align="center"><sub>A glimpse of the home view, where you browse a game's lines and build a slip.</sub></p>
+
+<table>
+  <tr><td><b>Build</b></td><td>Every game's lines on one page. Tap the YES or NO side of a line to add it to your slip, see Kalshi's live price, and place it.</td></tr>
+  <tr><td><b>My&nbsp;bets</b></td><td>Your open parlays, followed leg by leg as the games play. Swap a leg, add more, or cash out.</td></tr>
+  <tr><td><b>Suggested</b></td><td><i>Under construction.</i> Only shows up with <a href="#lab-mode">lab mode</a> on.</td></tr>
+</table>
+
+![Open parlays mid-game](docs/my-bets.png)
+
+<p align="center"><sub>Open parlays mid-game (sample bets), each leg colored by how it's going.</sub></p>
 
 ## Setup
 
-1. **Get a Kalshi API key.** Go to [kalshi.com/account/profile](https://kalshi.com/account/profile),
-   scroll to API Keys and create one. Copy the Key ID and keep the .txt file it downloads.
+You need a Mac and a Kalshi account. The site runs on your Mac, with your own API key.
 
-2. **Install.** In Terminal:
+**1. Get a Kalshi API key.** Go to [kalshi.com/account/profile](https://kalshi.com/account/profile),
+scroll to API Keys and create one. Copy the Key ID and keep the .txt file it downloads.
 
-   ```
-   git clone https://github.com/cl519/parlay-builder.git ~/parlay-builder
-   cd ~/parlay-builder
-   ./parlay setup
-   ```
+**2. Install.**
 
-   Paste your Key ID, then drag the .txt file into the window.
-   If macOS asks to install developer tools, click Install and run `./parlay setup` again.
+```sh
+git clone https://github.com/cl519/parlay-builder.git ~/parlay-builder
+cd ~/parlay-builder
+./parlay setup
+```
 
-3. **Start it.**
+Paste your Key ID, then drag the .txt file into the window. If macOS asks to install developer
+tools, click Install and run `./parlay setup` again.
 
-   ```
-   ./parlay
-   ```
+**3. Start it.**
 
-   The site opens at http://127.0.0.1:8787.
+```sh
+./parlay
+```
+
+The site opens at http://127.0.0.1:8787.
 
 ## Commands
 
-| | |
+| Command | What it does |
 |---|---|
 | `./parlay` | Start and open the site |
 | `./parlay stop` | Stop it |
 | `./parlay update` | Get the latest version |
 | `./parlay setup` | Change your API key |
-| `./parlay phone` | Let the iPhone app in `ios/` read your bets (read-only) |
+| `./parlay phone` | Let the iPhone app in `ios/` see your bets and place new ones |
+| `./parlay lab` | Score the lab's models (see [Lab mode](#lab-mode)) |
 
-`app/kalshi.py` started from [yakub268/kalshi-mcp](https://github.com/yakub268/kalshi-mcp) (MIT).
-Not affiliated with Kalshi or ESPN.
+## iPhone app
+
+`ios/` is a SwiftUI client for the same server, reached over [Tailscale](https://tailscale.com). Run
+`./parlay phone` and `ios/configure`, then open `ios/Parlay.xcodeproj` and set your own signing team.
+Push notifications need a paid developer account.
+
+## What runs in the background
+
+While the server is up, it does a few things on its own. Nothing runs when it's stopped.
+
+| | When | What for |
+|---|---|---|
+| Hit-rate sync | Once a night at 11 PM (or on start, if it missed one) | Your record on each line, under the tiles on Build |
+| Phone access | Always, if you ran `./parlay phone` | Waits for the iPhone app. Costs nothing |
+| Lab jobs | Only with lab mode on | See below |
+
+Prices and live box scores only refresh while the site is open in a visible tab.
+
+## Lab mode
+
+I'm also experimenting with predicting player stats to find legs Kalshi misprices. With lab mode on, the server also:
+
+- saves Kalshi's price on every player prop 30 minutes before each tip, plus who's injured
+- pulls every player's box scores each night
+- builds a suggested parlay before each group of games (the Suggested tab)
+
+`./parlay lab` scores the models against what actually happened. It's early, so it's off by default. To turn it on, add `"lab": true` to `~/.parlay/config.json`, then `./parlay stop` and `./parlay`.
+
+<sub>`app/kalshi.py` started from [yakub268/kalshi-mcp](https://github.com/yakub268/kalshi-mcp) (MIT). Not affiliated with Kalshi or ESPN.</sub>
