@@ -26,8 +26,8 @@ POST /api/cashout     REAL MONEY: sell it at exactly that offer, or nothing
 
 Every POST needs this run's token (only our page has it), a localhost Host header
 (blocks DNS rebinding) and, when sent, a localhost Origin (blocks other websites).
-The server only listens on 127.0.0.1, plus, after ./parlay phone, a read-only listener on your
-Mac's Tailscale address for the iPhone app (see phone.py).
+The server only listens on 127.0.0.1, plus, after ./parlay phone, a listener on your Mac's
+Tailscale address for the iPhone app: reads, and placing a bet (see phone.py).
 """
 
 import hmac
@@ -38,10 +38,17 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import absences
 import betting
 import frauds
 import history
+import ikb
+import kalshi
+import nightly
 import phone
+import push
+import recommend
+import snapshots
 from bets import bets_payload
 from config import PORT
 from live_stats import live_payload
@@ -53,6 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.realpath(os.path.join(HERE, "..", "web"))
 
 TOKEN = secrets.token_urlsafe(32)
+LAB = kalshi.lab_mode()  # read once at start: turning it on or off takes a restart
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
 
@@ -76,6 +84,11 @@ POST_ROUTES = {
     "/api/move-funds": lambda b: betting.move_funds_to_combo_shard(),
     "/api/cashout-quote": lambda b: betting.cashout_quote(b.get("ticker", "")),
     "/api/cashout": lambda b: betting.cash_out(b.get("bet_id", "")),
+    "/api/push-token": push.register,
+    "/api/ikb/build": lambda b: recommend.build_now(b.get("games") or None, notify=bool(b.get("notify"))),  # -> {"slips"}
+    "/api/ikb/choose": ikb.choose,
+    "/api/ikb/stake": ikb.set_stake,
+    "/api/ikb/remove": ikb.remove,
 }
 
 
@@ -123,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
             with open(os.path.join(WEB, "index.html"), "rb") as f:
-                return self._send(200, f.read().replace(b"__TOKEN__", TOKEN.encode()), "text/html; charset=utf-8")
+                return self._send(200, f.read().replace(b"__TOKEN__", TOKEN.encode()).replace(b"__LAB__", b"1" if LAB else b""), "text/html; charset=utf-8")
         if path.startswith("/static/"):
             return self._static(path[len("/static/"):])
         self._api(path)
@@ -160,6 +173,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self._trusted():
                     return self._send(403, {"error": "forbidden"})
                 return self._send(200, history.hit_rates())
+            if path == "/api/ikb":
+                if not self._trusted():
+                    return self._send(403, {"error": "forbidden"})
+                return self._send(200, {**ikb.feed(), "lab": LAB})
+            if path == "/api/absences":  # who's out and what it does to teammates: built on lab mode's data
+                return self._send(200, absences.board() if LAB else {"games": {}})
         except Exception as e:
             return self._send(502, {"error": str(e)})
         self._send(404, {"error": "not found"})
@@ -167,7 +186,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._trusted():
             return self._send(403, {"error": "forbidden"})
-        route = POST_ROUTES.get(self.path)
+        self._post(self.path)
+
+    def _post(self, path):
+        route = POST_ROUTES.get(path)
         if not route:
             return self._send(404, {"error": "not found"})
         try:
@@ -181,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class PhoneHandler(Handler):
-    """The iPhone app, over Tailscale: GET only, a fixed list of reads, and the phone's own token."""
+    """The iPhone app, over Tailscale: a fixed list of reads and bet steps, and the phone's own token."""
 
     token = ""
 
@@ -195,13 +217,16 @@ class PhoneHandler(Handler):
         self._api(path)
 
     def do_POST(self):
-        self._send(405, {"error": "read-only"})
+        path = self.path.split("?", 1)[0]
+        if not self._trusted() or path not in phone.POST_ROUTES:
+            return self._send(403, {"error": "forbidden"})
+        self._post(path)
 
 
 def serve_phone(host):
     PhoneHandler.token = phone.load()["token"]
     server = ThreadingHTTPServer((host, PORT), PhoneHandler)
-    print(f"Phone access on http://{host}:{PORT} (read-only)", flush=True)
+    print(f"Phone access on http://{host}:{PORT}", flush=True)
     server.serve_forever()
 
 
@@ -211,7 +236,11 @@ if __name__ == "__main__":
         betting.initialize()
     except Exception as e:  # no config yet, or a key file that can't be read
         raise SystemExit(f"Can't load your Kalshi API key: {e}")
-    history.start()
+    history.start()        # your hit rates: once a day, after the night's games
+    if LAB:                # experimental, off unless ~/.parlay/config.json has "lab": true
+        snapshots.start()  # prices + injury report before each tip, for the model (data.sqlite)
+        recommend.start()  # Suggested: parlays ~35 minutes before each group of tip-offs, pushed to the phone
+        nightly.start()    # box scores into data.sqlite each night (and ~/.parlay/nightly.sh, if you have one)
     phone.start(serve_phone)
     print(f"Parlay builder on http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

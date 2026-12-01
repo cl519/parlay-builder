@@ -1,33 +1,70 @@
 import SwiftUI
 
 /// One leg: what it is and where it stands (left), its chance (right), and a progress track.
+/// With `parlay` (a card you can rebuild): tap to open its other lines, or to drop it when there
+/// are none (bets.js legHTML).
 struct LegRow: View {
     @Environment(Store.self) private var store
+    @Environment(BuildStore.self) private var build
     let leg: Leg
+    var parlay: Parlay? = nil
 
     var body: some View {
         let board = store.board
         let tone = board.tone(leg)
         let p = board.progress(leg)
         let glowing = store.justHit.contains(leg.ticker)
+        let lines = parlay == nil ? [] : build.otherLines(leg)
+        let canDrop = parlay != nil && board.isOpen(leg) && !board.reached(leg)
+        let dropped = parlay.map { store.isDropped($0, leg) } ?? false
+        let target = dropped ? nil : parlay.flatMap { store.target($0, leg, build) }
+        let editing = !lines.isEmpty && parlay.map { store.editing[$0.ticker] == leg.ticker } == true
 
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(leg.label)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(labelColor(tone))
-                        .lineLimit(1)
-                    sub(p)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(target.map { LineText.adjusted(leg, $0) } ?? leg.label)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(target != nil ? Color.blue : labelColor(tone))
+                            .strikethrough(dropped)
+                            .lineLimit(1)
+                        sub(p)
+                    }
+                    Spacer(minLength: 0)
+                    if let target { newLine(target) } else { odds(tone) }
                 }
-                Spacer(minLength: 0)
-                odds(tone)
+                Track(progress: p, tone: tone)
             }
-            Track(progress: p, tone: tone)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .opacity(dropped ? 0.45 : 1)
+            .contentShape(.rect)
+            .onTapGesture {
+                guard let parlay, !lines.isEmpty || canDrop else { return }
+                withAnimation(.snappy) {
+                    if lines.isEmpty { store.toggleDrop(parlay, leg) } else { store.toggleEditing(parlay, leg) }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: editing)
+            .sensoryFeedback(.impact(weight: .light), trigger: dropped)
+
+            if editing, let parlay {
+                LineEditor(parlay: parlay, leg: leg, lines: lines)
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(glowing ? Color.accent.opacity(0.14) : .clear, in: .rect(cornerRadius: 10))
+        .background(glowing ? Color.accent.opacity(0.14) : editing ? Color.panel2 : .clear, in: .rect(cornerRadius: 10))
+    }
+
+    /// A leg moved to another line: that line's price instead of the old line's chance.
+    private func newLine(_ t: MenuLeg) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(t.buyable ? "\(t.ask!)¢" : "–").bold().foregroundStyle(Color.blue)
+            Text("new line").font(.caption2).foregroundStyle(Color.muted)
+        }
+        .font(.system(size: 14))
+        .monospacedDigit()
     }
 
     private func labelColor(_ tone: Tone) -> Color {

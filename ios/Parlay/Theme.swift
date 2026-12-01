@@ -57,6 +57,27 @@ enum Fmt {
         x == x.rounded() ? String(Int(x)) : String(x)
     }
 
+    /// Spreads as "+5.5" / "−3.5".
+    static func handicap(_ h: Double) -> String {
+        (h > 0 ? "+" : "−") + line(abs(h))
+    }
+
+    /// ESPN's "6:52 - 2nd" / "End of 3rd" / "Halftime" as "Q2 6:52" / "End Q3" / "Half" (format.js period).
+    static func clock(_ detail: String?) -> String {
+        guard let detail else { return "Live" }
+        if detail.localizedCaseInsensitiveContains("half") { return "Half" }
+        let quarter = detail.firstMatch(of: /(\d)(?:st|nd|rd|th)/).map { "Q\($0.1)" }
+            ?? detail.firstMatch(of: /(\d*OT)/).map { String($0.1) } ?? ""
+        if detail.lowercased().hasPrefix("end") { return quarter.isEmpty ? detail : "End \(quarter)" }
+        let time = detail.components(separatedBy: " - ").first ?? ""
+        return quarter.isEmpty ? detail : "\(quarter) \(time)"
+    }
+
+    /// Cents from a 0-1 price: "8.4¢", or "0.27¢" for a long parlay.
+    static func cents(_ p: Double) -> String {
+        p >= 0.1 ? String(format: "%.1f¢", p * 100) : String(format: "%.2f¢", p * 100)
+    }
+
     static func percent(_ p: Double) -> String {
         p < 0.001 ? "<0.1%" : String(format: "%.1f%%", p * 100)
     }
@@ -76,5 +97,12 @@ enum Fmt {
     /// The end of a parlay's Kalshi ticker, to find it on the website too.
     static func parlayID(_ ticker: String) -> String {
         String((ticker.split(separator: "-").last ?? "").suffix(6))
+    }
+}
+
+enum Keyboard {
+    /// Puts the keyboard away from wherever it's open (the number pad has no return key).
+    static func dismiss() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }

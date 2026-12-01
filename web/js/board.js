@@ -26,6 +26,16 @@ function chipHTML(leg, group, label, extraClass = "") {
 // player's name: how many have any of their lines (15+ and 20+ PTS are really the same bet).
 
 const ownText = (ticker) => String(lineExposure(ticker)?.n || "");
+// ---------- Who's out that touches him ----------
+// A quiet note on a player whose same-position teammate is out tonight ("Adams out"), with
+// who, how much he plays and for how long on hover. Long absences get no note: they're
+// already in everyone's averages (absences.py).
+
+export function notesHTML(game, name) {
+  const notes = state.absences[game]?.notes?.[name] ?? [];
+  return notes.map((n) => `<span class="note-chip" data-tip="${esc(n.detail)}">${esc(n.label)}</span>`).join("");
+}
+
 const pownText = (game, name) => {
   const n = playerExposure(game, name);
   return n ? `in ${n} ${n === 1 ? "parlay" : "parlays"}` : "";
@@ -61,20 +71,49 @@ const recSpan = (team) => `<span class="rec" data-rec="${esc(team)}">${recordHTM
 const recFullSpan = (team) => `<span class="rec" data-recfull="${esc(team)}">${recordFullHTML(team)}</span>`;
 
 // ---------- Your hit rate on each prop line ----------
-// Under every player prop chip: how often that line hit on nights you bet it this season
-// ("3/5"), or "–/–" if you never have. Small and gray: a footnote to the price, not a button.
+// Under every player prop tile, two records laid out like the tile above them: your YES bets on
+// the left in green (the tile's main part), your NO bets on the right in red (its corner). Each
+// is how often it hit on nights you bet it this season ("3/5"), or "–/–" if you never have.
+// Small: a footnote to the price, not a button.
 
 const hitKey = (player, stat, line) => `${player}|${stat}|${line}`;
 
+/** One record; a key ending "|no" is the under (the server keeps NO legs apart). */
 function hitHTML(key) {
+  const no = key.endsWith("|no");
+  const line = Number(key.split("|")[2]);
+  const what = no ? `under ${line} (${line - 1} or fewer)` : `${line}+`;
   const r = state.hits[key];
-  const tip = r ? `Your bets: hit ${r[0]} of ${r[1]} ${r[1] === 1 ? "night" : "nights"} (${Math.round((100 * r[0]) / r[1])}%)`
-    : "You haven't bet this line this season";
-  return `<span class="hr${r ? "" : " none"}" data-h="${esc(key)}" data-tip="${esc(tip)}">${r ? `${r[0]}/${r[1]}` : "–/–"}</span>`;
+  const tip = r ? `Your ${what} bets: hit ${r[0]} of ${r[1]} ${r[1] === 1 ? "night" : "nights"} (${Math.round((100 * r[0]) / r[1])}%)`
+    : `You haven't bet ${what} this season`;
+  return `<span class="hr ${no ? "no" : "yes"}${r ? "" : " none"}" data-h="${esc(key)}" data-tip="${esc(tip)}">${r ? `${r[0]}/${r[1]}` : "–/–"}</span>`;
+}
+
+/** YES record left, NO record right (blank when the line has no NO market). */
+function hitsHTML(leg, player, stat) {
+  const key = hitKey(player, stat, leg.line);
+  return `<div class="hrs">${hitHTML(key)}${leg.no ? hitHTML(`${key}|no`) : ""}</div>`;
+}
+
+// A prop line as two halves of one tile: YES (top-left, green) and NO (bottom-right, red).
+// Each half is its own button with its own ticker, so taps, patching and the slip treat them
+// like any other chip; the group still allows one pick per player-stat.
+function splitHTML(leg, group) {
+  const half = (l, side) => {
+    const s = chipState(state.byTicker[l.ticker], group);
+    const cls = ["chip", "half", side, s.on && "on", s.thin && "thin", s.hit && "hit", s.bust && "bust"].filter(Boolean).join(" ");
+    return `<button class="${cls}" ${s.disabled ? "disabled" : ""} data-t="${esc(l.ticker)}" data-g="${esc(group)}" `
+      + `data-tip="${esc(side === "yes" ? `${leg.line} or more` : `${leg.line - 1} or fewer`)}">`
+      + `<span class="ln">${side === "yes" ? `${leg.line}+` : `≤${leg.line - 1}`}</span><span class="px">${s.price}</span></button>`;
+  };
+  // The halves are clipped to shape, so the "in N parlays" badges sit on the tile instead
+  const own = (l, side) => `<span class="own ${side}" data-own="${esc(l.ticker)}">${ownText(l.ticker)}</span>`;
+  return `<div class="split">${half(leg, "yes")}${leg.no ? half(leg.no, "no") : ""}`
+    + `${own(leg, "yes")}${leg.no ? own(leg.no, "no") : ""}</div>`;
 }
 
 function propRow(stat, group, legs, player) {
-  const cells = legs.map((l) => `<div class="cell">${chipHTML(l, group, `${l.line}+`)}${hitHTML(hitKey(player, stat, l.line))}</div>`).join("");
+  const cells = legs.map((l) => `<div class="cell">${splitHTML(l, group)}${hitsHTML(l, player, stat)}</div>`).join("");
   return `<div class="row prop"><span class="lbl">${esc(stat)}<small>Hit rate</small></span>`
     + `<div class="chips" data-k="${esc(group)}">${cells}</div></div>`;
 }
@@ -169,6 +208,7 @@ function playersHTML(g) {
     // is right there, so the name has no hover card here (it does on My bets).
     html += `<div class="player" data-log="${esc(key)}">`
       + `<div class="name"><span>${esc(p.name)}<span class="ppos">${posHTML(logs[key])}</span></span>${flagHTML("data-fwp", key)}`
+      + `<span class="pnotes" data-pnotes="${esc(`${g.key}|${p.name}`)}">${notesHTML(g.key, p.name)}</span>`
       + `<span class="pown" data-pown="${esc(`${g.key}|${p.name}`)}">${pownText(g.key, p.name)}</span></div>`
       + `<div class="plog" data-game="${esc(g.key)}">${plogHTML(g.key, p.team, p.name)}</div>${rows}</div>`;
   }
@@ -266,13 +306,18 @@ function patchBoard() {
     el.classList.toggle("on", s.on);
     el.classList.toggle("thin", s.thin);
     el.classList.toggle("hit", s.hit);
-    const own = el.querySelector(".own");
+    el.classList.toggle("bust", !!s.bust);
+    const own = el.querySelector(".own") || el.parentElement.querySelector(`.own[data-own="${CSS.escape(el.dataset.t)}"]`);
     if (own.textContent !== ownText(el.dataset.t)) own.textContent = ownText(el.dataset.t);
   });
   document.querySelectorAll("#games [data-pown]").forEach((el) => {
     const [game, ...name] = el.dataset.pown.split("|");
     const text = pownText(game, name.join("|"));
     if (el.textContent !== text) el.textContent = text;
+  });
+  document.querySelectorAll("#games [data-pnotes]").forEach((el) => {
+    const [game, ...name] = el.dataset.pnotes.split("|");
+    setHTML(el, notesHTML(game, name.join("|")));
   });
   document.querySelectorAll("#games .hr[data-h]").forEach((el) => {
     const fresh = document.createElement("template");

@@ -29,6 +29,8 @@ const TOUCH_MS = 60000;    // after you bet from a card, it may change shape on 
 
 let data = null;
 let byTicker = new Map(); // parlay ticker -> parlay, latest data
+let closedBy = new Map(); // tonight's closed parlays (lost, won, cashed out), by ticker
+const find = (t) => byTicker.get(t) ?? closedBy.get(t);
 const dropped = {};    // parlay ticker -> Set of leg tickers marked to drop
 const adjusted = {};   // parlay ticker -> Map leg ticker -> buy ticker of the line to use instead
 const editing = {};    // parlay ticker -> leg ticker whose line picker is open
@@ -49,13 +51,27 @@ const missed = (leg) => (leg.result === "yes" || leg.result === "no") && leg.res
 const outReason = (leg) => (leg.result === "scalar" ? "Didn't play" : !leg.result && leg.player ? playerOut(leg.game, leg.player) : null);
 const isLive = (leg) => !!liveGame(leg.game);
 
+/** Live stat for a prop leg, or null. */
+function liveStat(leg) {
+  if (leg.result || !leg.player || !liveGame(leg.game)) return null;
+  const ps = playerStats(leg.game, leg.player);
+  return ps ? statValue(ps, leg.stat) : null;
+}
+
 /** Prop or over already reached its line but Kalshi hasn't settled it yet. */
 function reached(leg) {
   if (leg.result || !liveGame(leg.game)) return false;
   if (leg.kind === "total") return leg.dir === "over" && progress(leg).pct >= 1;
-  if (!leg.player) return false;
-  const ps = playerStats(leg.game, leg.player);
-  return !!ps && statValue(ps, leg.stat) >= leg.line;
+  if (!leg.player || leg.under) return false;
+  const v = liveStat(leg);
+  return v != null && v >= leg.line;
+}
+
+/** An under prop whose player already reached the line: lost, Kalshi just hasn't settled it. */
+function busted(leg) {
+  if (!leg.under) return false;
+  const v = liveStat(leg);
+  return v != null && v >= leg.line;
 }
 
 /** Settled as a win, or already past its line. */
@@ -65,6 +81,7 @@ const won = (leg) => (leg.result && leg.result === leg.side) || reached(leg);
 function legRank(leg) {
   if (leg.result) return leg.result === leg.side ? 3 : missed(leg) ? -1 : 2.5;
   if (reached(leg)) return 3;
+  if (busted(leg)) return -1;
   if (outReason(leg)) return 2.5;  // its value is fixed now: nothing to watch
   return leg.chance ?? 2;
 }
@@ -72,6 +89,7 @@ function legRank(leg) {
 function tone(leg) {
   if (leg.result) return leg.result === leg.side ? "hit" : missed(leg) ? "dead" : "out";
   if (reached(leg)) return "hit";
+  if (busted(leg)) return "dead";
   if (outReason(leg)) return "out";
   if (leg.chance == null) return "unknown";
   if (leg.chance < DANGER) return "danger";
@@ -135,12 +153,12 @@ function liveProgress(leg, g) {
       const ps = playerStats(leg.game, leg.player);
       if (!ps) return { pct: 0, text: `hasn't played · ${clock}` };
       const v = statValue(ps, leg.stat);
-      const head = `${v} / ${leg.line} ${leg.stat} · ${ps.MIN}m`;
+      const head = leg.under ? `${v} ${leg.stat}, needs under ${leg.line} · ${ps.MIN}m` : `${v} / ${leg.line} ${leg.stat} · ${ps.MIN}m`;
       // While the game is on: on the floor or not (a bench player late in a blowout is likely
       // done), and foul trouble
       const court = g.state !== "in" ? ""
         : `${ps.ON ? ' · <span class="court on">on court</span>' : ' · <span class="court">bench</span>'} · ${foulsHTML(ps.PF)}`;
-      return { pct: clamp01(v / leg.line), text: `${head} · ${clock}`, html: `${esc(head)}${court} · ${esc(clock)}`, stats: true };
+      return { pct: clamp01(v / leg.line), text: `${head} · ${clock}`, html: `${esc(head)}${court} · ${esc(clock)}`, under: !!leg.under, stats: true };
     }
   }
 }
@@ -189,7 +207,8 @@ function otherLines(leg) {
   const group = state.groupOf[leg.buy_ticker] ?? (leg.player && settledPropGroup(leg));
   if (!group) return [];  // no line of it is on the board any more
   const lines = groupTickers(group).map((t) => state.byTicker[t])
-    .filter((l) => (leg.kind === "total" ? l.dir === own.dir : leg.kind === "spread" ? l.team === own.team : true));
+    .filter((l) => (leg.kind === "total" ? l.dir === own.dir : leg.kind === "spread" ? l.team === own.team
+      : !!l.under === (own ? !!own.under : leg.side === "no")));  // a prop's YES lines, or its NO lines
   const key = (l) => (l.hcp != null ? -l.hcp : l.dir === "under" ? -l.line : l.line);  // safest first, like the board
   return lines.length > (own ? 1 : 0) ? lines.sort((a, b) => key(a) - key(b)) : [];
 }
@@ -207,11 +226,12 @@ function settledPropGroup(leg) {
 function lineText(l) {
   if (l.hcp != null) return `${l.hcp > 0 ? "+" : ""}${l.hcp}`;
   if (l.dir) return `${l.dir === "over" ? "O" : "U"} ${l.line}`;
-  return `${l.line}+`;
+  return l.under ? `U ${l.line}` : `${l.line}+`;
 }
 
 /** "Stephon Castle 15+ → 10+ PTS", "Over 225.5 → 219.5", "BOS -7.5 → -3.5" */
 function adjustedLabel(leg, target) {
+  if (leg.player && target.under) return `${leg.player} under ${leg.line} → under ${target.line} ${leg.stat}`;
   if (leg.player) return `${leg.player} ${leg.line}+ → ${target.line}+ ${leg.stat}`;
   return `${leg.label} → ${leg.kind === "total" ? target.line : lineText(target)}`;
 }
@@ -273,16 +293,20 @@ function meterHTML(p) {
 function footerHTML(p) {
   const drops = dropped[p.ticker]?.size || 0;
   const adjusts = [...(adjusted[p.ticker]?.keys() || [])].filter((t) => !dropped[p.ticker]?.has(t)).length;
-  if (!drops && !adjusts) return "";
+  // A closed parlay always offers its legs still to go: the ones that missed are left out already
+  if (!drops && !adjusts && !p.outcome) return "";
   const keep = replacementLegs(p);
+  if (p.outcome && !keep.length) return "";
   const ok = keep.length >= 2;
-  const changes = [drops && `Drop ${drops} leg${drops > 1 ? "s" : ""}`, adjusts && `adjust ${adjusts}`].filter(Boolean).join(", ");
+  const missedCount = p.legs.filter(missed).length;
+  const changes = [missedCount && `Leave out ${missedCount} missed`, drops && `drop ${drops} leg${drops > 1 ? "s" : ""}`,
+    adjusts && `adjust ${adjusts}`].filter(Boolean).join(", ");
   return `<div class="p-foot">
     <span>${changes[0].toUpperCase() + changes.slice(1)} → new <b>${keep.length}-leg</b> parlay
       ${alreadyWon(p) ? `<span class="note">· ${alreadyWon(p)} already-hit legs left out</span>` : ""}</span>
     <label class="mini-stake">$<input type="number" min="1" step="1" value="${stakes[p.ticker] ?? DEFAULT_STAKE}" data-stake="${p.ticker}"></label>
-    <button class="btn" data-undo="${p.ticker}">Undo</button>
-    <button class="btn primary" data-replace="${p.ticker}" ${ok ? "" : "disabled"}>${ok ? "Replace…" : "Need 2+ legs"}</button>
+    ${drops || adjusts ? `<button class="btn" data-undo="${p.ticker}">Undo</button>` : ""}
+    <button class="btn primary" data-replace="${p.ticker}" ${ok ? "" : "disabled"}>${!ok ? "Need 2+ legs" : p.outcome ? "Bet it…" : "Replace…"}</button>
   </div>`;
 }
 
@@ -294,7 +318,7 @@ function footerHTML(p) {
  * lost, or a leg that hasn't hit stopped trading (nothing to quote).
  */
 function addLegs(p) {
-  if (p.gone || p.legs.some(missed)) return null;
+  if (p.gone || p.outcome || p.legs.some(missed)) return null;
   const trading = (l) => isOpen(l) && l.status === "active";
   if (p.legs.every(trading)) return { legs: p.legs, same: true };
   const rest = p.legs.filter((l) => !won(l) && !outReason(l));  // an out player's leg is settled at a fair price
@@ -323,11 +347,11 @@ function addBarHTML(p) {
  * line counts as hit right away; Kalshi often settles props only after the game ends.
  */
 function summary(p) {
-  const open = p.legs.filter((l) => isOpen(l) && !reached(l) && !outReason(l)).sort((a, b) => (a.chance ?? 2) - (b.chance ?? 2));
+  const open = p.legs.filter((l) => isOpen(l) && !reached(l) && !busted(l) && !outReason(l)).sort((a, b) => (a.chance ?? 2) - (b.chance ?? 2));
   return {
     open,
     hit: p.legs.filter(won),
-    dead: p.legs.filter(missed),
+    dead: p.legs.filter((l) => missed(l) || busted(l)),
     out: p.legs.filter(outReason),
     atRisk: open.filter((l) => l.chance != null && l.chance < RISK).length,
   };
@@ -348,6 +372,8 @@ function toneClass(p, s) {
 function chanceHTML(p, dead) {
   const est = p.est_chance;
   // Two lines like a live chance, so a card's height doesn't change when it settles or loses
+  if (p.outcome === "won") return `<b class="hit">Won</b><span>paid ${usd(p.paid)}</span>`;
+  if (p.outcome === "cashed out") return `<b>Cashed out</b><span>for ${usd(p.paid)}</span>`;
   if (p.gone) return '<b class="dead">Settled</b><span>by Kalshi</span>';
   if (dead) return '<b class="dead">Lost</b><span>a leg missed</span>';
   if (est == null) return "";
@@ -424,7 +450,7 @@ function parlayHTML(p, title, others = []) {
     ${meterHTML(p)}
     <div class="p-counts">${stats}${reusable
       ? `<button class="use-slip" data-use="${p.ticker}" title="Put this parlay's open legs (minus any you marked to drop) in the Build slip">Use in slip</button>` : ""}${
-      !p.single && !dead.length && !p.gone ? `<button class="use-slip" data-cashout="${p.ticker}" title="See what market makers would pay for this parlay right now">Cash out</button>` : ""}${
+      !p.single && !dead.length && !p.gone && !p.outcome ? `<button class="use-slip" data-cashout="${p.ticker}" title="See what market makers would pay for this parlay right now">Cash out</button>` : ""}${
       addLegs(p) ? `<button class="use-slip" data-add="${p.ticker}" title="Buy more of this ${p.single ? "bet" : "parlay"} at today's price (once legs have hit: the legs still to go)">Add more</button>` : ""}${
       !p.single ? `<button class="use-slip" data-share="${p.ticker}" title="Copy a Kalshi link that opens these legs in Kalshi's combo builder">Share</button>` : ""}</div>
     ${addBarHTML(p)}
@@ -459,6 +485,9 @@ function stacks(parlays) {
  */
 function liveStacks() {
   const { shows } = LEAGUES[league];
+  if (showing === "closed") {
+    return stacks([...closedBy.values()]).map((g) => g.filter((p) => shows(p) && passes(p, filters, g))).filter((g) => g.length);
+  }
   return stacks(data.parlays).map((g) => g.filter((p) => !lost(p) && shows(p) && passes(p, filters, g))).filter((g) => g.length)
     .sort((a, b) => compare(a[0], b[0]));
 }
@@ -466,6 +495,10 @@ function liveStacks() {
 // ---------- Sorting (remembered per browser) ----------
 
 const lost = (p) => p.legs.some(missed);
+
+// Open parlays, or tonight's closed ones (lost, won, cashed out) to bet the legs still to go
+// again. Only tonight's: all of them would be hundreds. Not remembered: the tab opens on Open.
+let showing = "open";
 const placedAt = (p) => (p.placed ? Date.parse(p.placed) : 0);
 
 // Each sort is a list of keys compared in order; smaller sorts first.
@@ -499,7 +532,11 @@ function compare(a, b) {
 const sorted = (parlays) => [...parlays].sort(compare);
 
 function sortBarHTML() {
-  return `<div class="sortbar" role="group" aria-label="Sort parlays">${Object.entries(SORTS)
+  const closed = [...closedBy.values()].filter(LEAGUES[league].shows).length;
+  return `<div class="sortbar" role="group" aria-label="Open or closed">`
+    + `<button data-show="open" class="${showing === "open" ? "on" : ""}">Open</button>`
+    + `<button data-show="closed" class="${showing === "closed" ? "on" : ""}" title="Tonight's parlays that lost, won or were cashed out: bet the legs still to go again">Closed today${closed ? ` (${closed})` : ""}</button></div>`
+    + `<div class="sortbar" role="group" aria-label="Sort parlays">${Object.entries(SORTS)
     .map(([k, s]) => `<button data-sort="${k}" class="${k === sortBy ? "on" : ""}">${s.label}</button>`).join("")}</div>`
     + `<div class="sortbar" role="group" aria-label="Which parlays">${Object.entries(LEAGUES)
     .map(([k, l]) => `<button data-league="${k}" class="${k === league ? "on" : ""}">${l.label}</button>`).join("")}</div>`;
@@ -531,7 +568,7 @@ const known = {};           // parlay ticker -> last data seen: a settled parlay
 const legOrder = {};        // parlay ticker -> its unfolded legs, shakiest first
 
 /** A parlay as of the latest data, or its last known state marked `gone` once Kalshi settled it. */
-const parlayNow = (t) => byTicker.get(t) ?? (known[t] && { ...known[t], gone: true });
+const parlayNow = (t) => find(t) ?? (known[t] && { ...known[t], gone: true });
 
 /**
  * Legs shown in the card (in order); the rest had hit by the last layout and fold away. An
@@ -632,7 +669,9 @@ function layout() {
   for (const [key, card] of next) { cards.set(key, card); paint(card); }  // filled before measuring heights
   columns = placeInColumns($("betsCols"), next.map(([, c]) => c.el));
   if (!next.length) {
-    $("betsCols").innerHTML = `<div class="loading">${filters.length ? "No open parlays match your filters." : `No open ${league === "nba" ? "NBA " : ""}parlays.`}</div>`;
+    const kind = showing === "closed" ? "closed" : "open";
+    $("betsCols").innerHTML = `<div class="loading">${filters.length ? `No ${kind} parlays match your filters.`
+      : `No ${kind} ${league === "nba" ? "NBA " : ""}parlays${showing === "closed" ? " today" : ""}.`}</div>`;
   }
   paintHead();
 }
@@ -744,13 +783,14 @@ async function load(force = false, relayout = false) {
   }
   loadedAt = Date.now();
   byTicker = new Map(data.parlays.map((p) => [p.ticker, p]));
+  closedBy = new Map((data.tonight?.closed ?? []).map((p) => [p.ticker, p]));
   for (const p of data.parlays) known[p.ticker] = p;
   $("betCount").textContent = data.parlays.length || "";
   setExposure(data.parlays, lost);
   loaded();
   // Forget edits for parlays that no longer exist
   for (const edits of [dropped, adjusted, editing, adding]) {
-    for (const t of Object.keys(edits)) if (!byTicker.has(t)) delete edits[t];
+    for (const t of Object.keys(edits)) if (!find(t)) delete edits[t];
   }
   if (relayout && scrollY < 10 && document.body.dataset.view === "bets") layout(); else update();
 }
@@ -805,7 +845,13 @@ function onClick(e) {
   const share = e.target.closest("[data-share]");
   if (share) return copyShareLink(share);
   const use = e.target.closest("[data-use]");
-  if (use) return useInSlip(byTicker.get(use.dataset.use));
+  if (use) return useInSlip(find(use.dataset.use));
+  const showButton = e.target.closest("[data-show]");
+  if (showButton) {
+    showing = showButton.dataset.show;
+    layout();
+    return scrollTo(0, 0);
+  }
   const kid = e.target.closest("[data-kid]");
   if (kid) {
     openKids[kid.dataset.kid] = !openKids[kid.dataset.kid];
@@ -851,7 +897,7 @@ function onClick(e) {
   if (drop) return toggleDrop(drop.dataset.drop, drop.dataset.leg);
   const replace = e.target.closest("[data-replace]");
   if (replace) {
-    const p = byTicker.get(replace.dataset.replace);
+    const p = find(replace.dataset.replace);
     const legs = replacementLegs(p).map((l) => ({ ticker: l.buy_ticker, label: l.label }));
     const amount = Math.max(stakes[p.ticker] ?? DEFAULT_STAKE, 1);
     return startPlaceBet(legs, amount, () => {
@@ -878,7 +924,7 @@ function toggleDrop(parlay, leg) {
  * adjustment. Also un-drops it.
  */
 function adjustLeg(parlay, leg, to) {
-  const p = byTicker.get(parlay);
+  const p = find(parlay);
   const original = p?.legs.find((l) => l.ticker === leg);
   if (!original) return;
   const map = (adjusted[parlay] ??= new Map());

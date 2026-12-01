@@ -40,13 +40,13 @@ class ParseLogTest(unittest.TestCase):
         self.assertEqual((first["FGM"], first["FGA"], first["3PA"]), (5, 10, 4))
         self.assertEqual(out["avg"]["3PA"], 3.5)
 
-    def test_skips_preseason_and_unfinished_games_and_keeps_five(self):
+    def test_skips_preseason_and_unfinished_games_and_keeps_every_finished_one(self):
         rows = [row(str(i), 30, "0-0", 5, 5, 0, 0, 10 + i) for i in range(7)]
         events = {str(i): event(f"2026-11-0{i + 1}T23:00Z") for i in range(7)}
         events["6"]["gameResult"] = None  # in progress
         out = parse_log(log(rows, events, preseason_rows=[row("p", 20, "0-0", 1, 1, 0, 0, 99)]))
         self.assertEqual(out["played"], 6)
-        self.assertEqual([g["PTS"] for g in out["games"]], [15, 14, 13, 12, 11])
+        self.assertEqual([g["PTS"] for g in out["games"]], [15, 14, 13, 12, 11, 10])
         self.assertEqual(out["avg"]["PTS"], 12.5)
 
 

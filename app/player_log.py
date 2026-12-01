@@ -18,7 +18,6 @@ ATHLETE_BASE = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/n
 KALSHI_TO_ESPN = {kalshi: espn for espn, kalshi in ESPN_TEAM.items()}
 ROSTER_SECONDS = 6 * 3600
 LOG_SECONDS = 10 * 60
-RECENT = 5
 STATS = ("MIN", "FGM", "FGA", "3PM", "3PA", "PTS", "REB", "AST", "STL", "BLK")
 HEADSHOT = "https://a.espncdn.com/i/headshots/nba/players/full/{}.png"  # ESPN's original (600x436, ~200KB), its largest
 
@@ -89,7 +88,7 @@ def _made_tried(v):
 
 
 def parse_log(log):
-    """ESPN game log -> {"games": newest first, finished regular-season only, "avg", "played"}."""
+    """ESPN game log -> {"games": every finished regular-season game, newest first, "avg", "played"}."""
     idx = {label: i for i, label in enumerate(log.get("labels", []))}
     events = log.get("events", {})
     season = next((s for s in log.get("seasonTypes", []) if "Regular Season" in s.get("displayName", "")), {})
@@ -105,6 +104,7 @@ def parse_log(log):
             tpm, tpa = _made_tried(get("3PT"))
             games.append({
                 "date": ev.get("gameDate"),  # UTC instant; the page shows it in local time
+                "team": ev.get("team", {}).get("abbreviation"),  # his team that night (trades)
                 "opp": ev.get("opponent", {}).get("abbreviation", "?"),
                 "at": ev.get("atVs") == "@",
                 "result": ev["gameResult"],
@@ -114,7 +114,7 @@ def parse_log(log):
             })
     games.sort(key=lambda g: g["date"] or "", reverse=True)
     avg = {s: round(sum(g[s] for g in games) / len(games), 1) for s in STATS} if games else None
-    return {"games": games[:RECENT], "avg": avg, "played": len(games)}
+    return {"games": games, "avg": avg, "played": len(games)}  # every game: the tables scroll
 
 
 def player_payload(team, name):

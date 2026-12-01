@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// "My bets": every open parlay, newest first, with each leg's live progress.
 struct BetsView: View {
@@ -21,7 +22,15 @@ struct BetsView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { sortMenu }
+                // For a rebuilt card's stake field
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        Keyboard.dismiss()
+                    }
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 
@@ -108,7 +117,7 @@ struct BetsView: View {
             let stacks = store.stacks(sortedBy: sort)
             if stacks.isEmpty {
                 ContentUnavailableView("No open parlays", systemImage: "checkmark.seal",
-                                       description: Text("Place one on the website and it shows up here."))
+                                       description: Text("Build one in the Build tab, or on the website."))
                     .padding(.top, 60)
             }
             ForEach(Array(stacks.enumerated()), id: \.element[0].ticker) { i, stack in

@@ -98,9 +98,11 @@ def assemble_games(markets_by_series):
                 player = g["players"].setdefault(name, {
                     "name": name, "team": m["ticker"].split("-")[2][:3], **{s: [] for s in STATS},
                 })
+                n = int(line.rstrip("+"))
                 player[kind].append({
-                    **leg, "line": int(line.rstrip("+")), "label": f"{name} {line} {kind}",
-                    "player": name, "stat": kind,
+                    **leg, "line": n, "label": f"{name} {line} {kind}", "player": name, "stat": kind,
+                    # NO on "25+" = 24 or fewer
+                    "no": _no_side(m, line=n, label=f"{name} under {n} {kind}", player=name, stat=kind, under=True),
                 })
 
     out = []

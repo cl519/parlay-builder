@@ -1,2 +1,2 @@
-httpx>=0.27,<1
+httpx[http2]>=0.27,<1
 cryptography>=42

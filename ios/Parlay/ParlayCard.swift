@@ -26,7 +26,7 @@ struct ParlayCard: View {
             meter
             counts(s)
             VStack(spacing: 2) {
-                ForEach(showAll ? main : Array(main.prefix(Self.firstLegs))) { LegRow(leg: $0) }
+                ForEach(showAll ? main : Array(main.prefix(Self.firstLegs))) { LegRow(leg: $0, parlay: editable) }
             }
             .padding(.horizontal, 6)
             .padding(.bottom, folded.isEmpty && others.isEmpty && main.count <= Self.firstLegs ? 8 : 2)
@@ -38,11 +38,14 @@ struct ParlayCard: View {
             if !folded.isEmpty {
                 foldButton("\(showHits ? "Hide" : "Show") \(folded.count) \(folded.count == 1 ? "leg" : "legs") that hit", open: showHits) { showHits.toggle() }
                 if showHits {
-                    VStack(spacing: 2) { ForEach(folded) { LegRow(leg: $0) } }
+                    VStack(spacing: 2) { ForEach(folded) { LegRow(leg: $0, parlay: editable) } }
                         .padding(.horizontal, 6)
                         .padding(.bottom, 8)
                         .transition(.opacity)
                 }
+            }
+            if editable != nil && store.hasEdits(parlay) {
+                RebetFooter(parlay: parlay).transition(.opacity)
             }
             if !others.isEmpty { stack }
         }
@@ -50,6 +53,9 @@ struct ParlayCard: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(board.tone(parlay)?.border ?? Color.line))
         .opacity(s.dead.isEmpty ? 1 : 0.55)
     }
+
+    /// Singles can't be rebuilt here: a new parlay needs 2+ legs (as on the website).
+    private var editable: Parlay? { parlay.single ? nil : parlay }
 
     private func foldButton(_ title: String, open: Bool, toggle: @escaping () -> Void) -> some View {
         Button {

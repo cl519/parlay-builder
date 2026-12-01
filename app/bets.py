@@ -115,8 +115,10 @@ def describe_leg(leg, market):
         out.update(label=title if side == "yes" else f"NOT {title}")
     else:  # player prop
         name, line = title.rsplit(": ", 1) if ": " in title else (title, "0+")
+        n = int(line.rstrip("+"))
         out.update(player=name, team=ticker.split("-")[2][:3],  # MILJJAQUEZ24 -> MIL, for the stats hover
-                   stat=kind, line=int(line.rstrip("+")), label=f"{name} {line} {kind}")
+                   stat=kind, line=n, under=side == "no",  # NO on "25+" = 24 or fewer
+                   label=f"{name} {line} {kind}" if side == "yes" else f"{name} under {n} {kind}")
     return out
 
 
@@ -154,10 +156,13 @@ def _build():
         })
     link_replacements(parlays)
     _legs.update({p["ticker"]: [l["ticker"] for l in p["legs"]] for p in parlays})
+    _sides.update({p["ticker"]: [{"market_ticker": l["ticker"], "side": l["side"]} for l in p["legs"]] for p in parlays})
     return {"parlays": parlays, "tonight": _tonight(parlays), "updated": datetime.now(timezone.utc).isoformat()}
 
 
 _legs = {}  # bet ticker -> its leg tickers (a single is its own leg); a bet's legs never change
+_sides = {}  # parlay ticker -> its legs with their sides, for describing it after it closes
+_final = {}  # leg ticker -> its market once Kalshi finalized it (it never changes again)
 
 
 def _tonight(parlays):
@@ -170,11 +175,52 @@ def _tonight(parlays):
         for t, m in _markets(combos).items():  # only looked up once; a failed lookup retries next time
             if m.get("mve_selected_legs"):
                 _legs[t] = [l["market_ticker"] for l in m["mve_selected_legs"]]
+                _sides[t] = [{"market_ticker": l["market_ticker"], "side": l["side"]} for l in m["mve_selected_legs"]]
         night = nights.slate_today()
-        return {"night": night, "rows": nights.night_rows(night, fills, settlements, parlays, lambda t: _legs.get(t, []))}
+        rows = nights.night_rows(night, fills, settlements, parlays, lambda t: _legs.get(t, []))
+        return {"night": night, "rows": rows, "closed": _closed(rows, fills, parlays)}
     except Exception as e:
         print(f"tonight's money failed: {e}", flush=True)
         return None
+
+
+def _closed(rows, fills, parlays):
+    """
+    Tonight's parlays that are done: lost (a leg missed, still held or already settled), won or
+    cashed out. My bets lists them so you can bet the legs still to go again. A settled one is
+    gone from your positions, so it's rebuilt from its fills and its legs' markets.
+    """
+    held = {p["ticker"]: p for p in parlays}
+    gone = [r for r in rows if r["ticker"].startswith("KXMVE") and r["ticker"] not in held and r["ticker"] in _sides]
+    need = sorted({l["market_ticker"] for r in gone for l in _sides[r["ticker"]]} - _final.keys())
+    markets = _markets(need) if need else {}
+    _final.update({t: m for t, m in markets.items() if m.get("status") == "finalized"})
+    out = []
+    for r in rows:
+        p = held.get(r["ticker"])
+        if p:
+            if not p["single"] and any(nights.missed(l) for l in p["legs"]):
+                out.append({**p, "outcome": "lost"})
+            continue
+        t = r["ticker"]
+        if t not in {g["ticker"] for g in gone}:
+            continue
+        mine = [f for f in fills if f["ticker"] == t]
+        buys = [f for f in mine if f["action"] == "buy"]
+        legs = [describe_leg(l, _final.get(l["market_ticker"]) or markets.get(l["market_ticker"], {})) for l in _sides[t]]
+        contracts = sum(float(f["count_fp"]) for f in buys)
+        if any(f["action"] == "sell" for f in mine):
+            outcome = "cashed out"
+        elif r["paid"] > 0:                    # Kalshi paid it: won (a sat-out leg can trim the payout)
+            outcome = "won"
+        elif any(nights.missed(l) for l in legs) or all(l.get("result") for l in legs):
+            outcome = "lost"
+        else:
+            continue  # its legs couldn't be looked up just now: leave it out rather than guess; next refresh
+        out.append({"ticker": t, "contracts": contracts, "cost": r["staked"], "payout": round(contracts, 2),
+                    "paid": r["paid"], "placed": min((f["created_time"] for f in buys), default=None),
+                    "single": False, "legs": legs, "outcome": outcome, "parent": None})
+    return out
 
 
 def link_replacements(parlays):

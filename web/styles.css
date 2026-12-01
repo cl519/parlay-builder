@@ -145,6 +145,23 @@ header {
 .plog .log th.cap { text-align: left; font-weight: 600; letter-spacing: 0; }
 .plog .log .none td { color: var(--line); }
 .plog .log .avg td { padding-top: 3px; border-top: 1px solid var(--line); border-bottom: 0; background: var(--panel-2); }
+/* Every game this season: header and average fixed, the games between them scroll 5 at a time */
+.plog .log-frame { display: inline-block; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.plog .log-frame .log { border: 0; border-radius: 0; overflow: visible; table-layout: fixed; width: 522px; }
+/* In a Suggested card the frame fills the card instead: the proportional columns shrink with it */
+.sg-card .log-frame { display: block; }
+.sg-card .log-frame .log { width: 100%; }
+.plog .log-body { max-height: 116px;  /* 5 games x 23px, measured */ overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent; scrollbar-gutter: stable; }
+/* Header and average reserve the same scrollbar gutter as the games, so the columns line up, and
+   paint their gray and their divider across it, so the strips run the full width of the frame */
+.plog .log-edge { overflow-y: hidden; scrollbar-gutter: stable; scrollbar-width: thin; background: var(--panel-2); }
+.plog .log-edge:first-child { border-bottom: 1px solid var(--line); }
+.plog .log-edge:last-child { border-top: 1px solid var(--line); }
+.plog .log-frame th { border-bottom: 0; }
+.plog .log-frame .avg td { border-top: 0; }
+.plog .log-frame .log-body tr:last-child td { border-bottom: 0; }
+.plog .log th.cap .n { color: var(--muted); font-weight: 500; margin-left: 2px; }
 .plog .muted { font-size: 12px; }
 .player:first-of-type { border-top: 0; }
 .player .name {
@@ -191,6 +208,11 @@ header {
 .cell { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .hr { color: var(--muted); font-variant-numeric: tabular-nums; cursor: default; }
 .hr.none { opacity: .45; }
+/* Under a prop tile: YES record left in green, NO record right in red, mirroring the tile */
+.hrs { width: 64px; display: flex; justify-content: center; gap: 8px; }
+.hrs .hr.yes { color: #7ee2a8; }
+.hrs .hr.no { color: #ff9d95; }
+.hrs .hr.none { color: var(--muted); }
 .chips.ml .chip { min-width: 120px; flex-direction: row; justify-content: space-between; gap: 12px; padding: 9px 12px; }
 
 .chip.on { background: var(--accent); color: var(--accent-ink); }
@@ -204,6 +226,11 @@ header {
 .chip .own:empty { display: none; }
 .pown { color: #58a6ff; font-size: 12px; font-weight: 600; }
 .pown:empty { display: none; }
+/* "Adams out": a teammate at his position is out tonight. A fact, not a warning: quiet blue */
+.pnotes { display: inline-flex; gap: 6px; }
+.pnotes:empty { display: none; }
+.note-chip { font-size: 11px; font-weight: 600; color: #7fb0ff; background: rgba(76, 141, 255, .13);
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap; cursor: default; }
 .tooltip .own-tip { color: #58a6ff; margin-top: 6px; }
 .chip.on .px { color: var(--accent-ink); }
 
@@ -239,6 +266,17 @@ header {
 .tooltip .tt { font-weight: 650; margin-bottom: 4px; }
 .tooltip .muted { color: var(--muted); font-weight: 500; }
 .tooltip.wide { max-width: none; }
+.tooltip.card { pointer-events: auto; }
+/* The player card's games scroll under a fixed header and average, 6 at a time (header 17px,
+   rows 19.4px, average 23px, measured). Scrolling snaps to whole rows, so none is cut in half. */
+.tooltip .log-scroll {
+  max-height: 157px; overflow-y: auto; overscroll-behavior: contain; padding-right: 8px;
+  scroll-snap-type: y mandatory; scroll-padding: 17px 0 23px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.tooltip .log-scroll tbody tr { scroll-snap-align: start; }
+.tooltip .log-scroll thead th { position: sticky; top: 0; z-index: 1; background: #0b0e13; box-shadow: inset 0 -1px 0 var(--line); }
+.tooltip .log-scroll .avg td { position: sticky; bottom: 0; background: #0b0e13; border-top: 0; box-shadow: inset 0 1px 0 var(--line); }
 .tooltip.text { min-width: 0; }
 .log { border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .log th { color: var(--muted); font-size: 10px; font-weight: 700; text-align: right; padding: 0 0 2px 10px; }
@@ -366,6 +404,10 @@ header {
 
 /* ---------- Views: Build vs My bets ---------- */
 body[data-view="build"] .bets-only, body[data-view="bets"] .build-only { display: none !important; }
+body:not([data-view="suggested"]) .suggested-only,
+body[data-view="suggested"] .build-only, body[data-view="suggested"] .bets-only { display: none !important; }
+body[data-view="suggested"] .layout { grid-template-columns: minmax(0, 1fr) 320px; max-width: 1400px; }
+body[data-view="suggested"] .legend { visibility: hidden; }
 body[data-view="bets"] .layout { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
 body[data-view="bets"] .legend { visibility: hidden; }
 
@@ -410,6 +452,7 @@ html:has(body[data-view="bets"]), body[data-view="bets"] { overflow-anchor: none
 .p-odds { text-align: right; font-variant-numeric: tabular-nums; }
 .p-odds b { display: block; font-size: 20px; line-height: 1.1; }
 .p-odds b.dead { color: var(--danger); }
+.p-odds b.hit { color: var(--accent); }
 .p-odds span { color: var(--muted); font-size: 11px; }
 
 /* One segment per leg */
@@ -662,3 +705,114 @@ html:has(body[data-view="bets"]), body[data-view="bets"] { overflow-anchor: none
 .team-title .pflag { margin: -4px 0 -4px 2px; }  /* player-sized, without making the row taller */
 .player .name { column-gap: 6px; }
 .tname.fraud::before { content: "🚩"; margin-right: 4px; }
+
+/* ---------- Split YES / NO prop tiles (prototype) ----------
+   The old square chip with its bottom-right corner cut off in light red: the chip is YES,
+   the corner is NO. Each part is clipped to its shape, so its tap area matches what you see. */
+.split { position: relative; width: 64px; height: 56px; flex: none; }
+.split .half {
+  position: absolute; inset: 0; min-width: 0; padding: 8px 9px; border-radius: var(--radius);
+  display: flex; flex-direction: column; gap: 4px; line-height: 1.1; border: 0;
+}
+.split .half.yes {
+  clip-path: polygon(0 0, 100% 0, 100% calc(37% - 2px), calc(45% - 2px) 100%, 0 100%);
+  align-items: flex-start; justify-content: flex-start;
+}
+.split .half.yes .ln { font-size: 13px; }
+.split .half.no {
+  clip-path: polygon(100% calc(37% + 2px), 100% 100%, calc(45% + 2px) 100%);
+  align-items: flex-end; justify-content: flex-end; padding: 5px 7px;
+  background: rgba(255, 120, 110, .30); color: #ffd0cc;
+}
+.split .half.no .ln { display: none; }  /* the line is on the YES side; hover says "19 or fewer" */
+.split .half.no .px { color: inherit; font-size: 8px; letter-spacing: -.2px; line-height: 1; }
+/* Same market as the YES side, so the YES price's thin-market dot already covers it; no room here */
+.split .half.no .px::after { display: none; }
+.split .half.no:hover { background: rgba(255, 120, 110, .45); }
+.split .half.no.on { background: var(--danger); color: #2b0603; }
+.split .half:active { transform: none; filter: brightness(1.15); }
+.split .half.bust { opacity: .35; }
+.split .own.yes { top: -6px; right: -6px; }
+.split .own.no { bottom: -6px; right: -6px; background: #c2413a; }
+.split .own { position: absolute; z-index: 1; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: #388bfd; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+  font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+.split .own:empty { display: none; }
+.prog.bust { color: var(--danger); font-weight: 700; }
+.row.prop .chips { padding-left: 7px; padding-bottom: 9px; }
+
+
+/* ---------- Suggested (js/suggested.js) ---------- */
+.sg-head { padding: 6px 4px 18px; }
+.sg-kicker { color: var(--accent); font-size: 12px; font-weight: 600; }
+.sg-head h2 { font-size: 26px; margin: 4px 0 4px; }
+.sg-sub { color: var(--muted); font-size: 14px; }
+.sg-head-row { display: flex; align-items: center; gap: 14px; }
+.sg-kinds { display: inline-flex; background: var(--chip); border-radius: 999px; padding: 3px; }
+.sg-kinds button { padding: 4px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sg-kinds button.on { background: var(--accent); color: var(--accent-ink); }
+.sg-badges { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.sg-badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.sg-badge.keep { color: var(--accent); background: rgba(46, 204, 113, .14); }
+.sg-badge.warn { color: var(--warn); background: rgba(227, 179, 65, .14); }
+.sg-picker { background: var(--chip); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 3px 8px; font: inherit; font-size: 12px; }
+.sg-section { margin-bottom: 22px; }
+.sg-title { display: flex; align-items: baseline; gap: 10px; margin: 0 4px 10px; }
+.sg-title h3 { font-size: 15px; margin: 0; }
+.sg-title h3 span { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.sg-title .muted { font-size: 12px; }
+.sg-bulk { margin-left: auto; font-size: 12px; font-weight: 600; padding: 3px 12px; border-radius: 999px; }
+.sg-bulk + .sg-bulk { margin-left: 0; }
+.sg-bulk.drop { color: var(--danger); background: rgba(248, 81, 73, .13); }
+.sg-bulk.keep { color: var(--accent); background: rgba(46, 204, 113, .14); }
+.sg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+.sg-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px; }
+.sg-card-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.sg-player { font-size: 17px; font-weight: 600; }
+.sg-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.sg-price { font-weight: 700; font-variant-numeric: tabular-nums; background: var(--chip); padding: 3px 10px;
+  border-radius: 999px; }
+.sg-bet { display: flex; align-items: baseline; gap: 10px; }
+.sg-bet b { font-size: 15px; }
+.sg-bet span { color: var(--muted); font-size: 13px; }
+.sg-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.sg-tag { font-size: 11px; font-weight: 600; color: var(--muted); background: rgba(139, 148, 158, .13);
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.sg-tag.warn { color: var(--warn); background: rgba(227, 179, 65, .13); }
+.sg-tag.out { color: var(--danger); background: rgba(248, 81, 73, .13); }
+/* What he's told us (Fraud Watch, stopped betting it, dropped it): red, and shown even on compact rows */
+.sg-tag.flag { color: var(--danger); background: rgba(248, 81, 73, .16); font-weight: 700; }
+.sg-log:empty { min-height: 0; }
+.sg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sg-drop { color: var(--danger); background: rgba(248, 81, 73, .13); }
+.sg-drop:hover { background: rgba(248, 81, 73, .22); }
+.sg-rows { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.sg-row { display: grid; grid-template-columns: 190px 130px 48px 110px minmax(0, 1fr) auto; gap: 12px;
+  align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.sg-row:first-child { border-top: 0; }
+.sg-row-name { font-weight: 600; }
+.sg-row-px { font-variant-numeric: tabular-nums; }
+.sg-row-cushion { color: var(--muted); }
+.sg-row.off { color: var(--muted); }
+.sg-off summary { cursor: pointer; list-style: none; }
+.sg-off summary::-webkit-details-marker { display: none; }
+.sg-off summary h3::before { content: "▸ "; color: var(--muted); }
+.sg-off[open] summary h3::before { content: "▾ "; }
+.sg-side { position: sticky; top: 108px; align-self: start; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.sg-side:empty { display: none; }
+.sg-side h3 { margin: 0 0 2px; font-size: 15px; }
+.sg-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sg-quick .btn { padding: 6px; font-size: 13px; }
+.sg-quick .btn.on { background: rgba(46, 204, 113, .18); color: var(--accent); }
+.sg-empty { text-align: center; padding: 80px 20px; color: var(--muted); }
+.sg-empty h2 { color: var(--text); }
+@media (max-width: 960px) {
+  body[data-view="suggested"] .layout { grid-template-columns: minmax(0, 1fr); }
+  .sg-side { position: static; }
+  .sg-cards { grid-template-columns: 1fr; }
+  .sg-row { grid-template-columns: 1fr auto; }
+  .sg-row-cushion, .sg-row .sg-tags > :not(.flag) { display: none; }
+}

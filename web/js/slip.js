@@ -52,6 +52,7 @@ export function naivePrice() {
 function progressHTML(leg) {
   const v = legProgress(leg);
   if (v == null) return "";
+  if (leg.under) return v >= leg.line ? ` <span class="prog bust">✗ ${v}</span>` : ` <span class="prog">${v}, under ${leg.line}</span>`;
   return v >= leg.line ? ` <span class="prog done">✓ ${v}</span>` : ` <span class="prog">${v}/${leg.line}</span>`;
 }
 

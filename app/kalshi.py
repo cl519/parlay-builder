@@ -51,6 +51,16 @@ def load_config():
     return config
 
 
+def lab_mode():
+    """Whether ~/.parlay/config.json has "lab": true: the experimental jobs (Suggested, price
+    snapshots, nightly box scores) run only then. Off for a fresh install."""
+    try:
+        with open(CONFIG_PATH) as f:
+            return json.load(f).get("lab") is True
+    except (OSError, ValueError):
+        return False
+
+
 def load_private_key(path):
     """The key file Kalshi gave you (Ed25519 or RSA, PEM text; the download is a .txt)."""
     with open(os.path.expanduser(path), "rb") as f:

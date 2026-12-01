@@ -43,6 +43,7 @@ nonisolated struct Leg: Decodable, Identifiable, Equatable {
     let dir: String?        // totals: "over" / "under"
     let label: String
     let family: String?     // same question on any line, e.g. "KXNBAPTS-...-SASSCASTLE5-|yes"
+    let buyTicker: String?  // how the board and /api/prepare name it: "…-25", or "…:no" for a NO side
 
     var id: String { ticker }
     var question: String { family ?? ticker + "|" + side }
@@ -50,6 +51,7 @@ nonisolated struct Leg: Decodable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case ticker, side, game, kind, status, result, chance, thin, player, team, stat, line, hcp, dir, label, family
         case settledValue = "settled_value"
+        case buyTicker = "buy_ticker"
     }
 }
 

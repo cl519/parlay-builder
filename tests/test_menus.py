@@ -63,6 +63,15 @@ class AssembleGamesTest(unittest.TestCase):
         self.assertEqual((luka["PTS"][0]["player"], luka["PTS"][0]["stat"]), ("Luka Dončić", "PTS"))
         self.assertEqual(draymond["team"], "GSW")
 
+    def test_player_prop_carries_its_no_side(self):
+        props = [market("KXNBAPTS-26OCT21GSWLAL-LALLDONCIC77-25", "Luka Dončić: 25+", 0.85, 0.86)]
+        leg = assemble_games({"KXNBAGAME": ML, "KXNBAPTS": props})[0]["players"][0]["PTS"][0]
+        no = leg["no"]
+        self.assertEqual(no["ticker"], "KXNBAPTS-26OCT21GSWLAL-LALLDONCIC77-25:no")
+        self.assertEqual(no["ask"], 15)  # NO ask = 1 - YES bid
+        self.assertEqual(no["label"], "Luka Dončić under 25 PTS")
+        self.assertEqual((no["line"], no["player"], no["stat"], no["under"]), (25, "Luka Dončić", "PTS", True))
+
 
 if __name__ == "__main__":
     unittest.main()

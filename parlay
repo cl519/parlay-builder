@@ -5,7 +5,7 @@
 #   ./parlay stop     stop the server
 #   ./parlay log      recent server output
 #   ./parlay update   get the latest version (git pull), then restart
-#   ./parlay phone    let your iPhone app read your bets over Tailscale (read-only)
+#   ./parlay phone    let your iPhone app see and place bets over Tailscale
 set -e
 DIR="${0:A:h}"
 VENV="$DIR/.venv"
@@ -41,6 +41,8 @@ case "$1" in
     stop; exit 0 ;;
   log)
     tail -n 50 "$LOG"; exit 0 ;;
+  lab)
+    cd "$DIR/app" && exec "$VENV/bin/python" -m lab ;;
   update)
     git -C "$DIR" pull --ff-only
     install
@@ -52,7 +54,7 @@ case "$1" in
     exec "$0" ;;
   "") ;;
   *)
-    echo "Usage: ./parlay [setup|stop|log|update|phone]"; exit 1 ;;
+    echo "Usage: ./parlay [setup|stop|log|update|phone|lab]"; exit 1 ;;
 esac
 
 if [[ ! -x "$VENV/bin/python" || ! -f "$CONFIG" ]]; then

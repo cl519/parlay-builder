@@ -1,5 +1,6 @@
 """
 Your record on each player prop you've bet this season, for the "Hit rate" rows on Build.
+Overs and unders (YES and NO legs) are kept apart: a NO leg is stored under "<ticker>:no".
 
 Kept in ~/.parlay/history.json, outside the repo. A leg's result never changes, so each one is
 looked up once and every sync after the first only reads what was bought since. Counted per
@@ -21,10 +22,14 @@ from net import get_json
 from nights import game_date
 
 SEASON_START = "2026-10-01"  # legs from games before this (last season) aren't counted
-SYNC_SECONDS = 300
+SYNC_AT = (23, 0)            # local time: once the night's games have settled (a player plays once a day,
+                             # so nothing that settles tonight matters before tomorrow's slips)
+CHECK_SECONDS = 600          # how often the loop checks whether a sync is due
 OVERLAP = 3600               # re-read the last hour of fills each sync, in case one arrived late
 BATCH = 50
 NOT_PROPS = {"ml", "spread", "total", "other"}
+VERSION = 3                  # 2: NO legs in parlays tracked too. 3: NO singles too
+NO_SINCE = "2026-11-23"      # the first NO prop legs: re-read fills from here once, on upgrading
 
 _lock = threading.Lock()
 _data = None  # what's in history.json, once loaded
@@ -35,7 +40,7 @@ def _path():
 
 
 def _empty():
-    return {"since": None, "combos": [], "open": [], "legs": {}}
+    return {"version": VERSION, "since": None, "combos": [], "open": [], "legs": {}}
 
 
 def _load():
@@ -87,58 +92,88 @@ def sync():
     bought = betting.bought_since(since - OVERLAP)
 
     done = set(data["combos"])
-    combos = sorted(t for t in bought if t.startswith("KXMVE") and t not in done)
+    version = data.get("version", 1)
+    if version < 3:  # read before NO legs were tracked: read those fills again
+        redo = int(datetime.fromisoformat(NO_SINCE).replace(tzinfo=timezone.utc).timestamp())
+        again = betting.bought_since(redo)
+        if version < 2:  # parlays too: their NO legs were skipped
+            done -= {t for t in again if t.startswith("KXMVE")}
+        bought |= again
+    combos = sorted(t for t in bought if t.startswith("KXMVE") and not t.endswith(":no") and t not in done)
     legs = set(data["open"]) | {t for t in bought if _is_prop(t)}  # singles count as bets too
     for t, m in _markets(combos).items():
         selected = m.get("mve_selected_legs") or []
         if not selected:
             continue  # legs not listed yet: try again next sync
-        legs |= {l["market_ticker"] for l in selected if l.get("side") == "yes" and _is_prop(l["market_ticker"])}
+        legs |= {l["market_ticker"] + ("" if l.get("side") == "yes" else ":no") for l in selected if _is_prop(l["market_ticker"])}
         done.add(t)
 
     legs -= set(data["legs"])
     still_open = []
-    found = _markets(sorted(legs))
+    found = _markets(sorted({t.split(":")[0] for t in legs}))
     for t in sorted(legs):
-        leg = describe_leg({"market_ticker": t, "side": "yes"}, found.get(t, {}))
+        ticker, side = t.split(":")[0], "no" if t.endswith(":no") else "yes"
+        leg = describe_leg({"market_ticker": ticker, "side": side}, found.get(ticker, {}))
         if leg["kind"] in NOT_PROPS:
             continue
         if leg["result"] in ("yes", "no"):
-            data["legs"][t] = [leg["player"], leg["stat"], leg["line"], game_date(t), leg["result"] == "yes"]
+            data["legs"][t] = [leg["player"], leg["stat"], leg["line"], game_date(ticker), leg["result"] == side, side]
         elif leg["result"] == "scalar":
             data["legs"][t] = None  # he didn't play: neither a hit nor a miss
         else:
             still_open.append(t)
 
-    data.update(since=started, combos=sorted(done), open=still_open)
+    data.update(version=VERSION, since=started, combos=sorted(done), open=still_open)
     with _lock:
         _data = data
     _save(data)
 
 
 def hit_rates():
-    """{"Player|PTS|15": [hits, nights]} for every prop line you've bet that has settled."""
+    """{"Player|PTS|15": [hits, nights]} for every prop line you've bet that has settled; unders as "Player|PTS|15|no"."""
     with _lock:
         data = _data
-    if data is None:
+    if data is None or not data.get("since"):  # the first sync hasn't finished yet
         return {"ready": False, "rates": {}}
     rates = {}
     for leg in data["legs"].values():
         if leg:
-            player, stat, line, _, hit = leg
-            r = rates.setdefault(f"{player}|{stat}|{line}", [0, 0])
+            player, stat, line, _, hit = leg[:5]
+            side = leg[5] if len(leg) > 5 else "yes"
+            r = rates.setdefault(f"{player}|{stat}|{line}" + ("|no" if side == "no" else ""), [0, 0])
             r[0] += hit
             r[1] += 1
     return {"ready": True, "rates": rates}
 
 
+def due(now, last_sync):
+    """Sync on start if today hasn't been synced yet, then once more after SYNC_AT.
+    `now`: local datetime; `last_sync`: when the last one started (local datetime) or None."""
+    if last_sync is None or last_sync.date() < now.date():
+        return True
+    at = now.replace(hour=SYNC_AT[0], minute=SYNC_AT[1], second=0, microsecond=0)
+    return now >= at > last_sync
+
+
+def _last_sync():
+    """When the last sync started. Loads history.json on first use, so a restart that doesn't need
+    a sync still serves the saved hit rates."""
+    global _data
+    with _lock:
+        if _data is None:
+            _data = _load()
+        since = _data.get("since")
+    return datetime.fromtimestamp(since) if since else None
+
+
 def start():
-    """Keep the file current in the background: the first sync takes about a minute."""
+    """Keep history.json current in the background: the first sync takes about a minute."""
     def loop():
         while True:
             try:
-                sync()
+                if due(datetime.now(), _last_sync()):
+                    sync()
             except Exception as e:
                 print(f"History sync failed (will retry): {e}", flush=True)
-            time.sleep(SYNC_SECONDS)
+            time.sleep(CHECK_SECONDS)
     threading.Thread(target=loop, daemon=True).start()

@@ -96,12 +96,24 @@ struct LiveBoard {
         return liveProgress(leg, g)?.p ?? Progress(pct: 0, text: g.detail ?? "")
     }
 
+    /// Reads ESPN's pre-game detail, "11/30 - 7:30 PM EST" (no year: this year's).
+    private static let espnTip: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        f.dateFormat = "M/d - h:mm a zzz"
+        f.defaultDate = .now
+        return f
+    }()
+
     /// No live data yet: tip-off time if ESPN lists the game, else whether it should have started.
     private func notStartedText(_ leg: Leg) -> String {
         if let g = games[leg.game], g.state == "pre", let detail = g.detail {
-            // "10/31 - 7:30 PM EDT" -> "Tip 7:30 PM"
-            let time = detail.components(separatedBy: " - ").last ?? detail
-            return "Tip " + time.replacingOccurrences(of: " EDT", with: "").replacingOccurrences(of: " EST", with: "")
+            // ESPN's "11/30 - 7:30 PM EST" is Eastern: shown in this phone's time zone, "Tip 4:30 PM"
+            if let tip = Self.espnTip.date(from: detail) {
+                return "Tip " + tip.formatted(date: .omitted, time: .shortened)
+            }
+            return "Tip " + (detail.components(separatedBy: " - ").last ?? detail)
         }
         if let day = GameKey.date(leg.game), day > GameKey.today(now) { return "Not started" }
         return "Waiting for live stats"

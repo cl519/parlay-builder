@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="parlay-token" content="__TOKEN__">
+  <meta name="parlay-lab" content="__LAB__">
   <title>Parlay Builder</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script type="module" src="/static/js/main.js"></script>
@@ -14,6 +15,7 @@
       <h1>🏀 Parlay Builder</h1>
       <div class="tabs" id="tabs">
         <a href="#build" data-view="build">Build</a>
+        <a href="#suggested" data-view="suggested">Suggested</a>
         <a href="#bets" data-view="bets">My bets <span class="tab-count" id="betCount"></span></a>
       </div>
       <div class="days build-only" id="days"></div>
@@ -30,6 +32,8 @@
     <aside class="fw fw-rail build-only" id="frauds"></aside>
     <main id="games" class="build-only"><div class="loading">Loading games from Kalshi…</div></main>
     <main id="bets" class="bets-only"></main>
+    <main id="suggested" class="suggested-only"><div class="loading">Loading suggestions…</div></main>
+    <aside class="sg-side suggested-only" id="sgSide"></aside>
 
     <aside class="slip build-only" id="slip">
       <div class="slip-head" id="slipHead">

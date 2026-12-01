@@ -1,10 +1,11 @@
 """
-Read-only access for your iPhone app, over Tailscale (a private network of only your devices).
+Access for your iPhone app, over Tailscale (a private network of only your devices).
 
 Off until you run ./parlay phone, which saves a token and your Mac's Tailscale address in
-~/.parlay/phone.json. Then the server also listens on that address, separately from the page:
-GET only, every request needs the token, and nothing that moves money is reachable. The site
-on 127.0.0.1 is unchanged.
+~/.parlay/phone.json. Then the server also listens on that address, separately from the page.
+Every request needs the token. The app can read the board and your bets, place a bet and
+edit Fraud Watch; it can't cash out or move money between shards. The site on 127.0.0.1 is
+unchanged.
 """
 
 import json
@@ -18,8 +19,13 @@ import kalshi
 
 TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 RETRY_SECONDS = 30
-# What the app may read. No POST route is reachable from the phone at all.
-ROUTES = {"/api/bets", "/api/live", "/api/balance", "/api/history", "/api/player", "/api/headshot"}
+# What the app may read
+ROUTES = {"/api/bets", "/api/live", "/api/balance", "/api/history", "/api/player", "/api/headshot",
+          "/api/games", "/api/standings", "/api/frauds", "/api/players", "/api/ikb", "/api/absences"}
+# What it may do: price a slip, then place it (the same two steps as the site's confirm popup),
+# save Fraud Watch, sign up for notifications, and get, build and decide on IKB slips
+POST_ROUTES = {"/api/preview", "/api/prepare", "/api/place", "/api/cancel", "/api/frauds",
+               "/api/push-token", "/api/ikb/build", "/api/ikb/choose", "/api/ikb/stake", "/api/ikb/remove"}
 
 
 def _path():

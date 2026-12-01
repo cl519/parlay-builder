@@ -44,7 +44,8 @@ export function chipState(leg, group) {
     on: state.picks[group]?.ticker === leg.ticker,
     disabled,
     thin: leg.bid != null && leg.ask != null && leg.ask - leg.bid >= 10,  // wide spread = few trades
-    hit: progress != null && progress >= leg.line,
+    hit: !leg.under && progress != null && progress >= leg.line,
+    bust: !!leg.under && progress != null && progress >= leg.line,  // a NO that already lost
     price: disabled ? "–" : String(leg.ask),
   };
 }

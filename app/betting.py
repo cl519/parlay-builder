@@ -81,9 +81,11 @@ def _pages(path, key, max_pages=20, **params):
 
 
 def bought_since(ts):
-    """Every ticker you've bought YES on since `ts` (parlays are always YES), archived fills included. Read-only."""
+    """Every ticker you've bought since `ts`, archived fills included: YES as the ticker, NO as
+    "<ticker>:no" (parlays are always YES; a NO is an under bet as a single). Read-only."""
     fills = _pages("/historical/fills", "fills", max_pages=50, min_ts=ts) + _pages("/portfolio/fills", "fills", max_pages=50, min_ts=ts)
-    return {f["ticker"] for f in fills if f.get("action") == "buy" and f.get("side") == "yes"}
+    return {f["ticker"] + ("" if f.get("side") == "yes" else ":no") for f in fills
+            if f.get("action") == "buy" and f.get("side") in ("yes", "no")}
 
 
 def recent_money(days=3):

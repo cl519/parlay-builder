@@ -17,6 +17,7 @@ export const state = {
   live: { games: {} }, // /api/live: scores + box scores keyed by Kalshi player name
   hits: {},           // /api/history: "Player|PTS|15" -> [hits, nights] on your own bets this season
   records: {},        // /api/standings: team -> {record, last10, streak, seed, conf}
+  absences: {},       // /api/absences: game -> {teams, notes: player name -> [{label, detail}]}
 };
 
 function readPicks() {
@@ -42,7 +43,10 @@ function groupedLegs(g) {
     ...g.ml.map((l) => [`ml|${g.key}`, l]),
     ...g.spread.map((l) => [`spr|${g.key}`, l]),
     ...g.total.map((l) => [`tot|${g.key}`, l]),
-    ...g.players.flatMap((p) => STATS.flatMap((s) => p[s].map((l) => [`p|${g.key}|${p.name}|${s}`, l]))),
+    ...g.players.flatMap((p) => STATS.flatMap((s) => p[s].flatMap((l) => {
+      const group = `p|${g.key}|${p.name}|${s}`;
+      return l.no ? [[group, l], [group, l.no]] : [[group, l]];
+    }))),
   ];
 }
 

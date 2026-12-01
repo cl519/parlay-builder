@@ -30,6 +30,8 @@ final class Store {
     var loading = false
     /// Legs that reached their line since the last refresh, for a brief glow.
     var justHit: Set<String> = []
+    /// Board ticker -> how many open parlays (not already lost) have that exact line (exposure.js).
+    private(set) var owned: [String: Int] = [:]
 
     /// Each parlay's legs still to go, shakiest first. Fixed at a layout so rows don't jump;
     /// legs that hit after that stay where they are, turned green.
@@ -52,6 +54,8 @@ final class Store {
                 reorderLegs()
                 noticeHits()
             }
+            forgetGoneEdits()
+            countOwned()
             updated = .now
             error = nil
         } catch {
@@ -115,6 +119,14 @@ final class Store {
         legOrder = next
     }
 
+    private func countOwned() {
+        var next: [String: Int] = [:]
+        for p in bets?.parlays ?? [] where !board.lost(p) {
+            for t in Set(p.legs.compactMap(\.buyTicker)) { next[t, default: 0] += 1 }
+        }
+        owned = next
+    }
+
     /// A tap of the phone when a leg you're riding reaches its line.
     private func noticeHits() {
         guard let bets else { return }
@@ -130,6 +142,60 @@ final class Store {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             withAnimation(.easeOut(duration: 0.8)) { justHit.subtract(fresh) }
         }
+    }
+
+    // ---------- Rebuilding a parlay on its card (bets.js dropped / adjusted / editing) ----------
+
+    static let defaultStake = 5.0
+    /// Parlay ticker -> legs marked to drop.
+    private(set) var dropped: [String: Set<String>] = [:]
+    /// Parlay ticker -> leg ticker -> the board ticker of the line to use instead.
+    private(set) var adjusted: [String: [String: String]] = [:]
+    /// Parlay ticker -> the leg whose line picker is open.
+    var editing: [String: String] = [:]
+    /// Parlay ticker -> stake for its replacement.
+    var stakes: [String: Double] = [:]
+
+    func isDropped(_ p: Parlay, _ leg: Leg) -> Bool { dropped[p.ticker]?.contains(leg.ticker) ?? false }
+
+    func hasEdits(_ p: Parlay) -> Bool { dropped[p.ticker] != nil || adjusted[p.ticker] != nil }
+
+    func toggleEditing(_ p: Parlay, _ leg: Leg) {
+        editing[p.ticker] = editing[p.ticker] == leg.ticker ? nil : leg.ticker
+    }
+
+    func toggleDrop(_ p: Parlay, _ leg: Leg) {
+        var set = dropped[p.ticker] ?? []
+        if set.remove(leg.ticker) == nil { set.insert(leg.ticker) }
+        dropped[p.ticker] = set.isEmpty ? nil : set
+    }
+
+    /// Pick a line for a leg. Its original line, or the picked line again, undoes it. Also un-drops it.
+    func adjust(_ p: Parlay, _ leg: Leg, to ticker: String) {
+        var map = adjusted[p.ticker] ?? [:]
+        if ticker == leg.buyTicker || map[leg.ticker] == ticker { map[leg.ticker] = nil } else { map[leg.ticker] = ticker }
+        adjusted[p.ticker] = map.isEmpty ? nil : map
+        if var set = dropped[p.ticker] {
+            set.remove(leg.ticker)
+            dropped[p.ticker] = set.isEmpty ? nil : set
+        }
+    }
+
+    func clearEdits(_ p: Parlay) {
+        dropped[p.ticker] = nil
+        adjusted[p.ticker] = nil
+        editing[p.ticker] = nil
+    }
+
+    /// Edits for parlays that settled or went away.
+    private func forgetGoneEdits() {
+        let alive = Set(bets?.parlays.map(\.ticker) ?? [])
+        // Only reassign when something went, so a refresh doesn't redraw every card for nothing
+        func live<V>(_ d: [String: V]) -> [String: V]? { d.keys.allSatisfy(alive.contains) ? nil : d.filter { alive.contains($0.key) } }
+        if let d = live(dropped) { dropped = d }
+        if let d = live(adjusted) { adjusted = d }
+        if let d = live(editing) { editing = d }
+        if let d = live(stakes) { stakes = d }
     }
 
     // ---------- Tonight ----------
