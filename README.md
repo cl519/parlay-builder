@@ -1,7 +1,8 @@
 # Parlay Builder
 
 A side project for building and tracking NBA parlays on [Kalshi](https://kalshi.com), with live
-player stats on every leg.
+player stats on every leg. I wanted to see every game's lines on one page and build a slip across
+games, while following each leg live, so I built my own view on top of the API.
 
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
