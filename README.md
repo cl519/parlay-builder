@@ -72,7 +72,7 @@ While the server is up, it does a few things on its own. Nothing runs when it's 
 | | When | What for |
 |---|---|---|
 | Hit-rate sync | Once a night at 11 PM (or on start, if it missed one) | Your record on each line, under the tiles on Build |
-| Phone access | Always, if you ran `./parlay phone` | Waits for the iPhone app. Costs nothing |
+| Phone access | Off until you run `./parlay phone`, then whenever the server is up | Listens for the iPhone app over Tailscale. No API calls; keeps the Mac awake while on the charger |
 | Lab jobs | Only with lab mode on | See below |
 
 Prices and live box scores only refresh while the site is open in a visible tab.
