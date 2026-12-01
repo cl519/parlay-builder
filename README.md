@@ -79,12 +79,17 @@ Prices and live box scores only refresh while the site is open in a visible tab.
 
 ## Lab mode
 
-I'm also experimenting with predicting player stats to find legs Kalshi misprices. With lab mode on, the server also:
+Mostly me playing around with modeling. With lab mode on, the server also:
 
 - saves Kalshi's price on every player prop 30 minutes before each tip, plus who's injured
 - pulls every player's box scores each night
 - builds a suggested parlay before each group of games (the Suggested tab)
 
-`./parlay lab` scores the models against what actually happened. It's early, so it's off by default. To turn it on, add `"lab": true` to `~/.parlay/config.json`, then `./parlay stop` and `./parlay`.
+It all lands in one SQLite file, `~/.parlay/data.sqlite`, so it's easy to dig into with your own
+queries, or to point Claude at and ask questions. `./parlay lab` scores a few simple stat models
+against Kalshi's prices.
+
+It's off by default. To turn it on, add `"lab": true` to `~/.parlay/config.json`, then
+`./parlay stop` and `./parlay`.
 
 <sub>`app/kalshi.py` started from [yakub268/kalshi-mcp](https://github.com/yakub268/kalshi-mcp) (MIT). Not affiliated with Kalshi or ESPN.</sub>
